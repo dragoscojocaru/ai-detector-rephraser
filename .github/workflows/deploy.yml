@@ -19,4 +19,4 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" "cd '$DEPLOY_PATH' && git pull origin main && docker-compose -f docker-compose.prod.yml up -d"
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" "sudo -n -i bash -c \"cd '$DEPLOY_PATH' && git -c safe.directory='*' pull origin main && docker-compose -f docker-compose.prod.yml up -d\""

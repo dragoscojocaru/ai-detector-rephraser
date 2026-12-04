@@ -17,7 +17,7 @@ Copiază `.env.example` în `.env`.
 | `OPENAI_MODEL` | Implicit `gpt-4o-mini` |
 | `DOMAIN`, `CERTBOT_EMAIL` | Doar pentru mediul live |
 
-Parola Postgres din URL trebuie să fie fără caractere rezervate, sau scrisă URL-encoded în `DATABASE_URL`. Compose-ul local și cel de producție construiesc URL-ul intern către hostul `db`.
+În containere, `DATABASE_URL` este construit la pornire din `POSTGRES_USER`, `POSTGRES_PASSWORD` și `POSTGRES_DB`, cu hostul `db`. `DATABASE_URL` din `.env` rămâne pentru `npm run dev` pe host. Parola poate conține caractere rezervate; entrypoint-ul o encodează în URL.
 
 ## Dezvoltare pe host
 
@@ -46,11 +46,25 @@ Deschide `http://localhost`.
 1. Înregistrează un record DNS A de la domeniu către server.
 2. Deschide porturile 80 și 443.
 3. Instalează Docker și Docker Compose pe server.
-4. Completează `.env`, inclusiv `DOMAIN` și `CERTBOT_EMAIL`.
-5. Pornește stack-ul și cere certificatul:
+4. Creează `.env` în directorul proiectului. `docker-compose` v1 nu înlocuiește `${POSTGRES_PASSWORD}` din fișierul compose dacă variabilele nu sunt în mediu, iar Postgres refuză să pornească fără parolă. Fișierul este citit direct prin `env_file`.
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+cp .env.example .env
+openssl rand -base64 32
+```
+
+Pune rezultatul în `AUTH_SECRET`. Schimbă `POSTGRES_PASSWORD`, `DOMAIN` și `CERTBOT_EMAIL`. Valorile stau fără ghilimele.
+
+5. Dacă primul `up` a eșuat cu „superuser password is not specified”, volumul Postgres este gol și trebuie șters. Comanda de mai jos șterge datele bazei:
+
+```bash
+docker-compose -f docker-compose.prod.yml down -v
+```
+
+6. Pornește stack-ul și cere certificatul:
+
+```bash
+docker-compose -f docker-compose.prod.yml up -d --build
 sh scripts/init-ssl.sh
 ```
 

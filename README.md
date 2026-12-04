@@ -1,1 +1,59 @@
-# ai-detector-rephraser
+# AI detector & rephraser
+
+Aplicație Next.js: detecție locală a textului generat de AI, reformulare prin OpenAI și istoric pe cont. Trei containere, ca în diagramă: NGINX, aplicația și PostgreSQL.
+
+Scorul de detecție este o estimare din semnale de stil (variația propozițiilor, vocabular, conectori formali, începuturi de propoziție, punctuație). Nu este un model neuronal.
+
+## Variabile
+
+Copiază `.env.example` în `.env`.
+
+| Variabilă | Rol |
+| --- | --- |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Contul bazei de date |
+| `DATABASE_URL` | Conexiunea folosită de `npm run dev` pe host |
+| `AUTH_SECRET` | Semnătura cookie-ului de sesiune, minim 16 caractere |
+| `OPENAI_API_KEY` | Opțional. Fără ea detecția merge, reformularea răspunde cu eroare |
+| `OPENAI_MODEL` | Implicit `gpt-4o-mini` |
+| `DOMAIN`, `CERTBOT_EMAIL` | Doar pentru mediul live |
+
+Parola Postgres din URL trebuie să fie fără caractere rezervate, sau scrisă URL-encoded în `DATABASE_URL`. Compose-ul local și cel de producție construiesc URL-ul intern către hostul `db`.
+
+## Dezvoltare pe host
+
+```bash
+cp .env.example .env
+docker compose up -d db
+npm install
+npx prisma migrate deploy
+npm run dev
+```
+
+Aplicația răspunde pe `http://localhost:3000`.
+
+## Stack local în containere
+
+NGINX publică portul 80 și face proxy către aplicație. Baza de date rămâne accesibilă pe `localhost:5432` pentru dezvoltare.
+
+```bash
+docker compose up -d --build
+```
+
+Deschide `http://localhost`.
+
+## Deploy live
+
+1. Înregistrează un record DNS A de la domeniu către server.
+2. Deschide porturile 80 și 443.
+3. Instalează Docker și Docker Compose pe server.
+4. Completează `.env`, inclusiv `DOMAIN` și `CERTBOT_EMAIL`.
+5. Pornește stack-ul și cere certificatul:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+sh scripts/init-ssl.sh
+```
+
+`init-ssl.sh` așteaptă NGINX pe portul 80, obține certificatul Let's Encrypt pentru `DOMAIN` (dacă nu există deja) și repornește NGINX cu HTTPS. HTTP rămâne doar pentru provocarea ACME și pentru redirect către HTTPS.
+
+Certbot reînnoiește certificatul la 12 ore. NGINX reîncarcă configurația la 6 ore, ca să ia certificatul nou. Doar NGINX publică porturi; aplicația și Postgres stau pe rețeaua internă.

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { scoreBand, type Signal } from "@/lib/detector";
 
 const toneClass = {
@@ -16,10 +17,12 @@ export function ScoreReadout({
   score,
   signals,
   headline = true,
+  metricsLocked = false,
 }: {
   score: number;
   signals: Signal[];
   headline?: boolean;
+  metricsLocked?: boolean;
 }) {
   const band = scoreBand(score);
 
@@ -46,19 +49,31 @@ export function ScoreReadout({
           </p>
         </>
       ) : null}
-      <ul className={`${headline ? "mt-5" : ""} space-y-4`}>
-        {signals.map((item) => (
-          <li key={item.key} className="border-t border-line pt-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-sm font-medium">{item.label}</p>
-              <p className="text-sm tabular-nums text-muted">
-                {item.points}/{item.weight}
-              </p>
-            </div>
-            <p className="mt-1 text-sm text-muted">{item.detail}</p>
-          </li>
-        ))}
-      </ul>
+      {metricsLocked ? (
+        <div className={`${headline ? "mt-5" : ""} border-t border-line pt-4`}>
+          <p className="text-sm font-medium">Metrici detaliate</p>
+          <p className="mt-1 text-sm text-muted">
+            Variația propozițiilor, vocabularul și conectorii se văd după autentificare.
+          </p>
+          <Link href="/login" className="mt-3 inline-block text-sm underline">
+            Intră în cont
+          </Link>
+        </div>
+      ) : (
+        <ul className={`${headline ? "mt-5" : ""} space-y-4`}>
+          {signals.map((item) => (
+            <li key={item.key} className="border-t border-line pt-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm font-medium">{item.label}</p>
+                <p className="text-sm tabular-nums text-muted">
+                  {item.points}/{item.weight}
+                </p>
+              </div>
+              <p className="mt-1 text-sm text-muted">{item.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

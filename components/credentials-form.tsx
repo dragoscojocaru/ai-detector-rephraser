@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 export function CredentialsForm({ mode }: { mode: "login" | "register" }) {
   const isRegister = mode === "register";
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -31,8 +29,9 @@ export function CredentialsForm({ mode }: { mode: "login" | "register" }) {
         setPending(false);
         return;
       }
-      router.push("/");
-      router.refresh();
+      // Încărcare completă, ca sesiunea nouă și reformularea pregătită să fie citite împreună.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/");
     } catch {
       setError("Nu am putut contacta serverul.");
       setPending(false);

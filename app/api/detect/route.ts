@@ -1,12 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { detectAi, MAX_CHARS } from "@/lib/detector";
 import { prisma } from "@/lib/db";
+import { canViewAdvancedMetrics } from "@/lib/entitlements";
 import { json } from "@/lib/http";
 import { getSession } from "@/lib/session";
 
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) return json({ error: "Neautentificat." }, 401);
 
   let body: unknown;
   try {
@@ -25,6 +25,13 @@ export async function POST(request: Request) {
 
   const result = detectAi(text);
   if (!result.ok) return json({ error: result.message }, 400);
+
+  if (!session || !canViewAdvancedMetrics(true)) {
+    return json({
+      aiScore: result.aiScore,
+      wordCount: result.wordCount,
+    });
+  }
 
   try {
     const analysis = await prisma.analysis.create({

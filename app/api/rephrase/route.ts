@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { canRunRefresh } from "@/lib/entitlements";
 import { json } from "@/lib/http";
 import { RephraseError, rephraseText } from "@/lib/openai";
 import { getSession } from "@/lib/session";
@@ -6,7 +7,9 @@ import { parseAnalysisId } from "@/lib/validators";
 
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) return json({ error: "Neautentificat." }, 401);
+  if (!session || !canRunRefresh(Boolean(session))) {
+    return json({ error: "Intră în cont ca să deblochezi reformularea." }, 401);
+  }
 
   let body: unknown;
   try {

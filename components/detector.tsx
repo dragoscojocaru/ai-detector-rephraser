@@ -1,18 +1,50 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_CHARS, type Signal } from "@/lib/detector";
 import { ScoreReadout } from "@/components/score-readout";
 
+const PENDING_REFRESH_TEXT = "pending-refresh-text";
+const PREVIEW_MS = 1200;
+
 type Detection = {
-  id: string;
+  id: string | null;
   aiScore: number;
   signals: Signal[];
   wordCount: number;
   text: string;
 };
 
-export function Detector() {
+type DetectPayload = {
+  error?: string;
+  id?: string;
+  aiScore?: number;
+  signals?: Signal[];
+  wordCount?: number;
+};
+
+async function requestDetect(text: string) {
+  const response = await fetch("/api/detect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  const data = (await response.json().catch(() => ({}))) as DetectPayload;
+  if (!response.ok || data.aiScore === undefined) {
+    return { ok: false as const, error: data.error ?? "Detecția a eșuat." };
+  }
+  return {
+    ok: true as const,
+    id: data.id ?? null,
+    aiScore: data.aiScore,
+    signals: data.signals ?? [],
+    wordCount: data.wordCount ?? 0,
+  };
+}
+
+export function Detector({ signedIn }: { signedIn: boolean }) {
+  const router = useRouter();
   const [text, setText] = useState("");
   const [detection, setDetection] = useState<Detection | null>(null);
   const [rephrased, setRephrased] = useState<string | null>(null);
@@ -20,57 +52,39 @@ export function Detector() {
   const [rephraseError, setRephraseError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [rephrasing, setRephrasing] = useState(false);
+  const [unlockPrompt, setUnlockPrompt] = useState(false);
+  const resumeStarted = useRef(false);
 
   const textChanged = detection !== null && detection.text !== text.trim();
 
-  async function onDetect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setRephraseError(null);
-    setRephrased(null);
-    setDetecting(true);
-
-    try {
-      const response = await fetch("/api/detect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        id?: string;
-        aiScore?: number;
-        signals?: Signal[];
-        wordCount?: number;
-      };
-      if (!response.ok || !data.id || data.aiScore === undefined || !data.signals) {
-        setDetection(null);
-        setError(data.error ?? "Detecția a eșuat.");
-        return;
-      }
-      setDetection({
-        id: data.id,
-        aiScore: data.aiScore,
-        signals: data.signals,
-        wordCount: data.wordCount ?? 0,
-        text: text.trim(),
-      });
-    } catch {
-      setError("Nu am putut contacta serverul.");
-    } finally {
-      setDetecting(false);
-    }
-  }
-
-  async function onRephrase() {
-    if (!detection) return;
-    setRephraseError(null);
+  const runRefresh = useCallback(async (sourceText: string, existingId: string | null) => {
     setRephrasing(true);
+    setRephraseError(null);
+    setUnlockPrompt(false);
+    setRephrased(null);
+
     try {
+      let analysisId = existingId;
+      if (!analysisId) {
+        const detected = await requestDetect(sourceText);
+        if (!detected.ok || !detected.id) {
+          setRephraseError(detected.ok ? "Reformularea nu a putut fi pornită." : detected.error);
+          return;
+        }
+        analysisId = detected.id;
+        setDetection({
+          id: detected.id,
+          aiScore: detected.aiScore,
+          signals: detected.signals,
+          wordCount: detected.wordCount,
+          text: sourceText.trim(),
+        });
+      }
+
       const response = await fetch("/api/rephrase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ analysisId: detection.id }),
+        body: JSON.stringify({ analysisId }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -86,6 +100,71 @@ export function Detector() {
     } finally {
       setRephrasing(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!signedIn || resumeStarted.current) return;
+    const pending = sessionStorage.getItem(PENDING_REFRESH_TEXT);
+    if (!pending) return;
+    const timer = window.setTimeout(() => {
+      if (resumeStarted.current) return;
+      resumeStarted.current = true;
+      sessionStorage.removeItem(PENDING_REFRESH_TEXT);
+      setText(pending);
+      void runRefresh(pending, null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [signedIn, runRefresh]);
+
+  async function onDetect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setRephraseError(null);
+    setRephrased(null);
+    setUnlockPrompt(false);
+    setDetecting(true);
+
+    try {
+      const detected = await requestDetect(text);
+      if (!detected.ok) {
+        setDetection(null);
+        setError(detected.error);
+        return;
+      }
+      setDetection({
+        id: detected.id,
+        aiScore: detected.aiScore,
+        signals: detected.signals,
+        wordCount: detected.wordCount,
+        text: text.trim(),
+      });
+    } catch {
+      setError("Nu am putut contacta serverul.");
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  async function onRephrase() {
+    if (!detection || textChanged) return;
+    setRephraseError(null);
+    setRephrased(null);
+
+    if (!signedIn) {
+      setUnlockPrompt(false);
+      setRephrasing(true);
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_MS));
+      setRephrasing(false);
+      setUnlockPrompt(true);
+      return;
+    }
+
+    await runRefresh(detection.text, detection.id);
+  }
+
+  function goToLogin() {
+    if (detection) sessionStorage.setItem(PENDING_REFRESH_TEXT, detection.text);
+    router.push("/login");
   }
 
   return (
@@ -95,7 +174,10 @@ export function Detector() {
           Text de analizat
         </label>
         <p className="mt-2 text-sm text-muted">
-          Cel puțin 50 de cuvinte. Textul rămâne în baza ta de date, legat de cont.
+          Cel puțin 50 de cuvinte. Scorul este disponibil fără cont.
+          {signedIn
+            ? " Analiza se salvează în istoricul tău."
+            : " Metricile detaliate se văd după autentificare."}
         </p>
         <textarea
           id="text"
@@ -133,20 +215,36 @@ export function Detector() {
           <div className="mt-5">
             <p className="text-sm text-muted">{detection.wordCount} cuvinte</p>
             <div className="mt-4">
-              <ScoreReadout score={detection.aiScore} signals={detection.signals} />
+              <ScoreReadout
+                score={detection.aiScore}
+                signals={detection.signals}
+                metricsLocked={!signedIn}
+              />
             </div>
             <div className="mt-6 border-t border-line pt-5">
-              <button
-                type="button"
-                onClick={onRephrase}
-                disabled={rephrasing || textChanged}
-                className="border border-ink px-4 py-2 disabled:opacity-60"
-              >
-                {rephrasing ? "Se reformulează..." : "Reformulează"}
-              </button>
-              <p className="mt-2 text-sm text-muted">
-                Reformularea trimite textul original către OpenAI.
-              </p>
+              {unlockPrompt ? (
+                <div>
+                  <p className="text-sm">Reformularea este gata.</p>
+                  <p className="mt-1 text-sm text-muted">Intră în cont ca să o deblochezi.</p>
+                  <button type="button" onClick={goToLogin} className="mt-3 bg-ink px-4 py-2 text-paper">
+                    Deblochează
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRephrase}
+                  disabled={rephrasing || textChanged}
+                  className="border border-ink px-4 py-2 disabled:opacity-60"
+                >
+                  {rephrasing ? "Se reformulează..." : "Reformulează"}
+                </button>
+              )}
+              {signedIn ? (
+                <p className="mt-2 text-sm text-muted">
+                  Reformularea trimite textul original către OpenAI.
+                </p>
+              ) : null}
               {textChanged ? (
                 <p className="mt-2 text-sm text-mid">
                   Textul s-a schimbat. Rulează detecția din nou înainte de reformulare.
@@ -169,7 +267,7 @@ export function Detector() {
           </div>
         ) : (
           <p className="mt-4 text-sm text-muted">
-            Scorul și semnalele apar aici după detecție. Reformularea se salvează pe aceeași intrare din istoric.
+            Scorul apare aici după detecție. Reformularea se deblochează din cont.
           </p>
         )}
       </section>

@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSessionToken, SESSION_COOKIE } from "@/lib/session-token";
 
-const PUBLIC_PATHS = new Set(["/login", "/register"]);
+const AUTH_PAGES = new Set(["/login", "/register"]);
+
+function isHistory(pathname: string) {
+  return pathname === "/istoric" || pathname.startsWith("/istoric/");
+}
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -12,13 +16,12 @@ export async function proxy(request: NextRequest) {
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await readSessionToken(token) : null;
-  const isPublic = PUBLIC_PATHS.has(pathname);
 
-  if (!session && !isPublic) {
+  if (!session && isHistory(pathname)) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (session && isPublic) {
+  if (session && AUTH_PAGES.has(pathname)) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
